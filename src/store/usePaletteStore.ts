@@ -4,6 +4,14 @@ import { normalizeHex, isValidHex } from '@/utils/colorUtils';
 
 export type ColorRole = 'primary' | 'secondary' | 'background' | 'text';
 
+export interface ReplacementRecord {
+  id: string;
+  role: ColorRole;
+  fromHex: string;
+  toHex: string;
+  timestamp: number;
+}
+
 export const ROLE_LABEL: Record<ColorRole, string> = {
   primary: '主色',
   secondary: '辅色',
@@ -41,18 +49,23 @@ const loadFromStorage = (): Record<ColorRole, string> => {
 const persist = (colors: Record<ColorRole, string>) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ colors }));
-  } catch {}
+  } catch { /* ignore */ }
 };
+
+const MAX_HISTORY = 5;
 
 interface PaletteState {
   colors: Record<ColorRole, string>;
   activeColorRole: ColorRole;
   currentVision: VisionType;
+  replacementHistory: ReplacementRecord[];
   setColor: (role: ColorRole, hex: string) => void;
   setActiveRole: (role: ColorRole) => void;
   setVision: (v: VisionType) => void;
   reset: () => void;
   randomize: () => void;
+  recordReplacement: (role: ColorRole, fromHex: string, toHex: string) => string;
+  undoReplacement: (id: string) => void;
 }
 
 const PRESET_PAIRS: Array<Partial<Record<ColorRole, string>>> = [
@@ -67,6 +80,7 @@ export const usePaletteStore = create<PaletteState>((set, get) => ({
   colors: loadFromStorage(),
   activeColorRole: 'primary',
   currentVision: 'normal',
+  replacementHistory: [],
 
   setColor: (role, hex) => {
     if (!isValidHex(hex)) return;
@@ -89,5 +103,25 @@ export const usePaletteStore = create<PaletteState>((set, get) => ({
     const next = { ...get().colors, ...pair } as Record<ColorRole, string>;
     persist(next);
     set({ colors: next });
+  },
+
+  recordReplacement: (role, fromHex, toHex) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const record: ReplacementRecord = { id, role, fromHex, toHex, timestamp: Date.now() };
+    const history = [record, ...get().replacementHistory].slice(0, MAX_HISTORY);
+    set({ replacementHistory: history });
+    return id;
+  },
+
+  undoReplacement: (id) => {
+    const { replacementHistory, colors } = get();
+    const record = replacementHistory.find(r => r.id === id);
+    if (!record) return;
+    const next = { ...colors, [record.role]: record.fromHex };
+    persist(next);
+    set({
+      colors: next,
+      replacementHistory: replacementHistory.filter(r => r.id !== id),
+    });
   },
 }));
